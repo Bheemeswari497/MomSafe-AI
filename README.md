@@ -1,5 +1,18 @@
 # MomSafe AI – Maternal Healthcare Platform
 
+[![Visit Live Website](https://img.shields.io/badge/Visit%20Live%20Website-MomSafe%20AI-0ea5e9?style=for-the-badge)](https://momsafe-ai.netlify.app/)
+
+MomSafe AI is an AI-powered maternal healthcare platform designed to support mothers throughout pregnancy and beyond.
+
+## 🌐 Live Demo
+
+- **Live Website:** https://momsafe-ai.netlify.app/
+- **Frontend Hosting:** Netlify
+- **Backend Hosting:** Render
+- **Backend API:** https://momsafe-ai.onrender.com
+
+---
+
 MomSafe AI is a maternal-health support platform for pregnancy and postpartum care. It includes patient, doctor and admin workspaces; medical report analysis; multilingual AI Q&A; doctor appointment workflows; nutrition and exercise guidance; wearable-data ingestion; pregnancy tracking; symptom screening; and postpartum check-ins.
 
 > **Clinical safety:** This is a prototype / decision-support application, not a medical device or a replacement for a clinician. Clinical rules and recommendations must be reviewed and validated by qualified maternal-health professionals before real-world use. Emergency symptoms require urgent in-person care; do not wait for an app response.
