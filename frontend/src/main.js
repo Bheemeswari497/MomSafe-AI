@@ -909,6 +909,24 @@ function nutritionMotherSvg(){
  </svg>`;
 }
 
+function playReminderChime(){
+ try {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = new Ctx();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(880, ctx.currentTime);
+  gain.gain.setValueAtTime(0.15, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + 0.5);
+ } catch {}
+}
+
 function initMedicineScheduler(){
  if (window.__msMedInterval) clearInterval(window.__msMedInterval);
  window.__msMedInterval = setInterval(() => {
@@ -917,19 +935,23 @@ function initMedicineScheduler(){
   const now = new Date();
   const hhmm = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
   const dayKey = now.toISOString().slice(0,10);
-  state.firedMeds = state.firedMeds || {};
+  let fired = {};
+  try { fired = JSON.parse(localStorage.getItem('momsafe_fired_meds') || '{}'); } catch {}
+  state.firedMeds = Object.assign(fired, state.firedMeds || {});
   for (const r of list) {
    if (!r.enabled || r.reminder_time !== hhmm) continue;
    const key = `${r.id}_${dayKey}_${hhmm}`;
    if (state.firedMeds[key]) continue;
    state.firedMeds[key] = true;
-   const msg = `Time for ${r.medicine_name}${r.dosage ? ` (${r.dosage})` : ''}`;
+   try { localStorage.setItem('momsafe_fired_meds', JSON.stringify(state.firedMeds)); } catch {}
+   const msg = "MomSafe AI: It's time to take your scheduled medicine.";
    notify(`💊 ${msg}`);
+   playReminderChime();
    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    try { new Notification('MomSafe AI Medicine Reminder', { body: msg }); } catch {}
+    try { new Notification('MomSafe AI', { body: msg }); } catch {}
    }
   }
- }, 20000);
+ }, 10000);
 }
 
 async function nutritionPage(){
