@@ -428,41 +428,46 @@ function renderAuth(){
   document.head.appendChild(s);
  });
 
- // Preload provider config quietly
+ // Preload provider config and GIS script so click handler can open popup synchronously on mobile
  api('/api/auth/providers').then(p => { if (p?.google?.client_id) googleClientId = p.google.client_id; }).catch(() => {});
+ loadGoogleGsi().catch(() => {});
+
+ const isEmbeddedBrowser = () => /FBAN|FBAV|Instagram|WhatsApp|Line|; wv\)/i.test(navigator.userAgent || '');
 
  document.querySelectorAll('[data-sso]').forEach(btn => {
-  btn.onclick = async () => {
+  btn.onclick = () => {
    const provider = btn.dataset.sso;
    if (provider !== 'Google') {
     notify(`${provider} sign-in requires OAuth configuration; please sign in with email & password.`, 'error');
     return;
    }
+   if (isEmbeddedBrowser()) {
+    notify('Google Sign-In is blocked inside in-app browsers (WhatsApp/Instagram). Please open this site in Chrome or Safari.', 'error');
+    return;
+   }
+   if (!googleClientId) {
+    notify('Google Sign-In is still loading or not configured. Please try again in a moment.', 'error');
+    api('/api/auth/providers').then(p => { if (p?.google?.client_id) googleClientId = p.google.client_id; }).catch(() => {});
+    return;
+   }
+   const g = window.google;
+   if (!g?.accounts?.oauth2) {
+    notify('Google Sign-In is still loading. Please tap Google again in a moment.', 'error');
+    loadGoogleGsi().catch(err => console.error('[Google GSI Load Error]', err));
+    return;
+   }
    btn.disabled = true;
    try {
-    if (!googleClientId) {
-     const p = await api('/api/auth/providers').catch(() => null);
-     googleClientId = p?.google?.client_id || '';
-    }
-    if (!googleClientId) {
-     btn.disabled = false;
-     openInfoModal(`<h3>Configure Google Sign-In</h3>
-      <p>To enable real <b>Continue with Google</b> authentication:</p>
-      <ol style="padding-left:18px;display:grid;gap:8px;font-size:13.5px;color:#4f4769;">
-       <li>Open <b>Google Cloud Console → APIs &amp; Services → Credentials</b> and create an <b>OAuth 2.0 Web Client ID</b>.</li>
-       <li>Add <code>${esc(window.location.origin)}</code> under <b>Authorized JavaScript origins</b>.</li>
-       <li>Set <code>GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com</code> in <code>MomSafe-AI/backend/.env</code> (the backend reloads automatically).</li>
-      </ol>
-      <p class="muted" style="margin-top:12px;">Once saved, click <b>Google</b> again to sign in with your Google account.</p>`);
-     return;
-    }
-    const g = await loadGoogleGsi();
     const tokenClient = g.accounts.oauth2.initTokenClient({
      client_id: googleClientId,
      scope: 'openid email profile',
      callback: async (resp) => {
       if (resp?.error || !resp?.access_token) {
-       notify(resp?.error_description || 'Google Sign-In was cancelled or failed.', 'error');
+       console.error('[Google OAuth Callback Error]', resp?.error || 'missing_access_token');
+       const msg = resp?.error === 'access_denied'
+        ? 'Google Sign-In permission was denied. Please allow access and try again.'
+        : (resp?.error_description || 'Google Sign-In failed or did not return an access token. Please try again.');
+       notify(msg, 'error');
        btn.disabled = false;
        return;
       }
@@ -474,19 +479,28 @@ function renderAuth(){
        setSession(session);
        await render();
       } catch (err) {
-       notify(err.message, 'error');
+       console.error('[Google Backend Auth Error]', err?.message || err);
+       notify(err.message || 'Google Sign-In verification failed.', 'error');
       } finally {
        btn.disabled = false;
       }
      },
-     error_callback: () => {
-      notify('Google Sign-In popup closed or blocked by browser.', 'error');
+     error_callback: (err) => {
+      console.error('[Google GSI Error]', err?.type || err);
+      let msg = 'Google Sign-In could not be completed. Please try again.';
+      if (err?.type === 'popup_failed_to_open') {
+       msg = 'Popup was blocked by your browser. Please allow popups for this site or open in Chrome.';
+      } else if (err?.type === 'popup_closed') {
+       msg = 'Google Sign-In popup was closed before completing sign-in.';
+      }
+      notify(msg, 'error');
       btn.disabled = false;
      },
     });
     tokenClient.requestAccessToken({ prompt: 'select_account' });
    } catch (err) {
-    notify(err.message, 'error');
+    console.error('[Google Sign-In Error]', err?.message || err);
+    notify(err.message || 'Unable to start Google Sign-In.', 'error');
     btn.disabled = false;
    }
   };
