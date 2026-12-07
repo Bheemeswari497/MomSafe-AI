@@ -702,7 +702,18 @@ function speakText(text, langCode = 'en') {
   window.speechSynthesis.speak(utter);
 }
 
-async function assistantPage(){return `<div class="chat-layout"><div class="chat-info"><span class="eyebrow">MOMSAFE AI</span><h2>Ask with confidence.</h2><p>Ask general pregnancy and postpartum questions. Answers are grounded in trusted references where available.</p><div class="suggestions"><button class="suggestion">Explain common pregnancy checkups</button><button class="suggestion">What should I ask at my next visit?</button><button class="suggestion">Explain a medical term simply</button></div><small>Not for emergencies. If you have severe symptoms, seek urgent medical care.</small></div><div class="chat-card"><div id="chat-messages" class="chat-messages">${state.chat.length?state.chat.map((m, idx)=>`<div class="bubble ${m.role}">${esc(m.text)}${m.role==='assistant' && !m.loading && !m.error ? `<div class="tts-controls" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn ghost sm tts-play" data-idx="${idx}" title="Play">▶ Play</button><button type="button" class="btn ghost sm tts-pause" title="Pause">⏸ Pause</button><button type="button" class="btn ghost sm tts-resume" title="Resume">⏯ Resume</button><button type="button" class="btn ghost sm tts-stop" title="Stop">⏹ Stop</button></div>` : ''}${m.error && m.retryQuestion ? `<div style="margin-top:6px;"><button type="button" class="btn ghost sm chat-retry" data-idx="${idx}">↻ Retry</button></div>` : ''}</div>`).join(''):'<div class="chat-welcome"><span>✧</span><b>Hello, I’m your MomSafe assistant.</b><p>What would you like to understand today?</p></div>'}</div><div id="voice-status" style="font-size:12px;color:var(--muted,#64748b);padding:0 12px 4px;min-height:18px;"></div><form id="chat-form" class="chat-input"><select name="language"><option value="en">EN</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select><input name="question" placeholder="Type or speak your question…" required/><button type="button" id="voice-mic-btn" class="btn ghost" title="Speak your question">🎤</button><button class="btn primary" ${state.chatBusy?'disabled':''}>${state.chatBusy?'Sending…':'Send ↑'}</button></form></div></div>`}
+function formatAiMessage(text = '') {
+  const safe = esc(text);
+  return safe
+    .replace(/^###\s+(.+)$/gm, '<h4 style="margin:8px 0 4px;font-size:14px;">$1</h4>')
+    .replace(/^##\s+(.+)$/gm, '<h3 style="margin:10px 0 4px;font-size:15px;">$1</h3>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/^\s*[-*]\s+(.+)$/gm, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>)/gs, '<ul style="margin:6px 0;padding-left:18px;">$1</ul>')
+    .replace(/\n/g, '<br/>');
+}
+
+async function assistantPage(){return `<div class="chat-layout"><div class="chat-info"><span class="eyebrow">MOMSAFE AI</span><h2>Ask with confidence.</h2><p>Ask general pregnancy and postpartum questions. Answers are grounded in WHO, NHS, CDC, ACOG &amp; MoHFW references.</p><div class="suggestions"><button class="suggestion">What happens during the first trimester?</button><button class="suggestion">Explain common pregnancy checkups</button><button class="suggestion">What should I ask at my next visit?</button><button class="suggestion">Give general pregnancy nutrition guidance</button></div><small>Not for emergencies. If you have severe symptoms, seek urgent medical care.</small></div><div class="chat-card"><div id="chat-messages" class="chat-messages">${state.chat.length?state.chat.map((m, idx)=>`<div class="bubble ${m.role}">${m.role==='assistant' && !m.loading ? formatAiMessage(m.text) : esc(m.text)}${m.references?.length ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(0,0,0,0.08);font-size:12px;"><b>References:</b> ${m.references.map(r=>`<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--teal,#0d9488);margin-right:8px;">[${esc(r.id)}] ${esc(r.title)}</a>`).join('')}</div>` : ''}${m.role==='assistant' && !m.loading && !m.error ? `<div class="tts-controls" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn ghost sm tts-play" data-idx="${idx}" title="Play">▶ Play</button><button type="button" class="btn ghost sm tts-pause" title="Pause">⏸ Pause</button><button type="button" class="btn ghost sm tts-resume" title="Resume">⏯ Resume</button><button type="button" class="btn ghost sm tts-stop" title="Stop">⏹ Stop</button><button type="button" class="btn ghost sm tts-copy" data-idx="${idx}" title="Copy">📋 Copy</button><button type="button" class="btn ghost sm ai-fb" data-idx="${idx}" data-val="up" title="Helpful">👍</button><button type="button" class="btn ghost sm ai-fb" data-idx="${idx}" data-val="down" title="Not helpful">👎</button></div>` : ''}${m.error && m.retryQuestion ? `<div style="margin-top:6px;"><button type="button" class="btn ghost sm chat-retry" data-idx="${idx}">↻ Retry</button></div>` : ''}</div>`).join(''):'<div class="chat-welcome"><span>✧</span><b>Hello, I’m your MomSafe assistant.</b><p>What would you like to understand today?</p></div>'}</div><div id="voice-status" style="font-size:12px;color:var(--muted,#64748b);padding:0 12px 4px;min-height:18px;"></div><form id="chat-form" class="chat-input"><select name="language"><option value="en">EN</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select><input name="question" placeholder="Type or speak your question…" required/><button type="button" id="voice-mic-btn" class="btn ghost" title="Speak your question">🎤</button><button class="btn primary" ${state.chatBusy?'disabled':''}>${state.chatBusy?'Sending…':'Send ↑'}</button></form></div></div>`}
 async function doctorsPage(){const docs=await api('/api/doctors');return `<div class="page-intro"><p>Find a verified doctor and request a consultation that works for you.</p></div><form id="doctor-search" class="filter-bar"><input name="q" placeholder="Doctor, specialization or hospital"/><input name="city" placeholder="City"/><select name="mode"><option value="">Any consultation</option><option value="online">Online</option><option value="offline">In person</option></select><button class="btn primary">Search</button></form><div id="doctor-results" class="doctor-grid">${doctorCards(docs)}</div>`}
 function docName(name=''){
  const n = String(name || '').trim();
@@ -1317,7 +1328,7 @@ function bindPage(){bindShell();const on=(id,fn)=>$(id)?.addEventListener('submi
       method: 'POST',
       body: { question: q, language: lang, history: state.chat.slice(-8, -1) }
     });
-    state.chat[state.chat.length - 1] = { role: 'assistant', text: out.answer, lang };
+    state.chat[state.chat.length - 1] = { role: 'assistant', text: out.answer, lang, references: out.references || [] };
   } catch (x) {
     console.error('[AI Chat Error]', x);
     state.chat[state.chat.length - 1] = {
@@ -1403,6 +1414,19 @@ function bindPage(){bindShell();const on=(id,fn)=>$(id)?.addEventListener('submi
   if (e.target.closest('.tts-pause')) { window.speechSynthesis?.pause(); return; }
   if (e.target.closest('.tts-resume')) { window.speechSynthesis?.resume(); return; }
   if (e.target.closest('.tts-stop')) { window.speechSynthesis?.cancel(); return; }
+  const copyBtn = e.target.closest('.tts-copy');
+  if (copyBtn) {
+    const msg = state.chat[Number(copyBtn.dataset.idx)];
+    if (msg?.text) {
+      navigator.clipboard?.writeText(msg.text).then(() => notify('Answer copied')).catch(() => notify('Copy failed', 'error'));
+    }
+    return;
+  }
+  const fbBtn = e.target.closest('.ai-fb');
+  if (fbBtn) {
+    notify(fbBtn.dataset.val === 'up' ? 'Thanks for your feedback!' : 'Feedback noted — we will improve.');
+    return;
+  }
   const retryBtn = e.target.closest('.chat-retry');
   if (retryBtn && !state.chatBusy) {
     const idx = Number(retryBtn.dataset.idx);
