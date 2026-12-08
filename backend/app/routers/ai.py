@@ -1,7 +1,9 @@
 """Gemini-powered features: report summaries, OCR/PDF upload, multilingual Q&A, danger-sign screening."""
 from datetime import date
 import io
+import logging
 from pathlib import Path
+import time
 from typing import Literal
 import uuid
 
@@ -410,9 +412,13 @@ class ChatIn(BaseModel):
 
 @router.post("/chat")
 def chat(data: ChatIn, user: User = PatientUser, db: Session = Depends(get_db)):
+    t_start = time.perf_counter()
     # Emergency screening on the question text happens BEFORE and independent of the AI call.
     screening = clinical_rules.screen([], data.question, None, None, None)
+    t_rag0 = time.perf_counter()
     refs = knowledge.retrieve(data.question)
+    t_rag = time.perf_counter() - t_rag0
+    t_prompt0 = time.perf_counter()
     ctx = "\n".join(f"[{r['id']}] {r['title']}: {r['text']}" for r in refs) or "(no matching reference passages)"
     st = pregnancy_status(user.patient_profile)
     who = f"Stage: {st.stage}" + (f", week {st.week}, trimester {st.trimester}" if st.week is not None else "")
@@ -421,9 +427,17 @@ def chat(data: ChatIn, user: User = PatientUser, db: Session = Depends(get_db)):
               "reference passages below and cite them like [1]. If they don't cover the question, say you don't have a reliable reference and advise "
               f"asking their doctor. Do not diagnose or advise on medicine doses.\nPatient context: {who}\nReferences:\n{ctx}\n"
               f"Conversation so far:\n{hist or '(none)'}\n<data>\n{data.question}\n</data>")
+    t_prompt = time.perf_counter() - t_prompt0
+    t_gem0 = time.perf_counter()
     answer = _ai(gemini.generate, prompt, SAFETY, temperature=0.3)
+    t_gem = time.perf_counter() - t_gem0
     if screening["level"] == "emergency":
         answer = clinical_rules.GUIDANCE["emergency"] + "\n\n" + answer
+    t_total = time.perf_counter() - t_start
+    logging.getLogger("momsafe.ai").info(
+        "chat_timing rag=%.4fs prompt=%.4fs gemini=%.2fs total=%.2fs refs=%d",
+        t_rag, t_prompt, t_gem, t_total, len(refs),
+    )
     return {"answer": answer, "references": [{"id": r["id"], "title": r["title"], "url": r["url"]} for r in refs],
             "safety_level": screening["level"], "disclaimer": "General information only; not medical advice."}
 

@@ -17,7 +17,7 @@ async function api(path, opts={}) {
   if (opts.body && !(opts.body instanceof FormData) && typeof opts.body !== 'string') { headers.set('Content-Type','application/json'); opts.body=JSON.stringify(opts.body); }
   let res;
   const controller = new AbortController();
-  const defaultTimeout = Number(import.meta.env.VITE_API_TIMEOUT_MS) || (path.startsWith('/api/ai/') ? 60000 : 45000);
+  const defaultTimeout = Number(import.meta.env.VITE_API_TIMEOUT_MS) || (path.startsWith('/api/ai/') ? 155000 : 45000);
   const timeoutMs = opts.timeoutMs ?? defaultTimeout;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -1247,8 +1247,224 @@ function openMedicineModal(existing=null){
  };
 }
 async function exercisePage(){const d=await api('/api/exercise/overview');return `<div class="page-intro"><p>Gentle activity ideas are filtered using your care settings. Follow your clinician’s restrictions.</p></div><div class="stats">${stat('Today’s activity',`${d.today_minutes||0} min`,`Goal ${d.daily_minutes_goal||20} min`,'⌁')}${stat('This week',`${(d.weekly_progress||[]).reduce((s,x)=>s+x.minutes,0)} min`,'Recorded activity','◷')}${stat('Suggested activities',(d.recommendations||[]).length,'Based on available care settings','♡')}</div>${d.safety_notes?.length?`<div class="alert amber">${d.safety_notes.map(esc).join('<br/>')}</div>`:''}<div class="activity-grid">${(d.recommendations||[]).map(a=>`<article class="activity-card"><span class="badge neutral">${esc(a.category)}</span><h3>${esc(a.title)}</h3><p>${esc(a.benefits)}</p><small>${a.duration_minutes} min · ${esc(a.intensity)}</small><details><summary>View guidance</summary><ol>${(a.steps||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></details><button class="btn secondary log-activity" data-id="${esc(a.category)}" data-title="${esc(a.title)}" data-duration="${a.duration_minutes}">Log activity</button></article>`).join('')||empty('No activities available. Check with your doctor.')}</div><p class="disclaimer">${esc(d.disclaimer||'Stop exercising and contact your doctor if you experience concerning symptoms.')}</p>`}
-async function wearablesPage(){const [connections,metrics]=await Promise.all([api('/api/wearables/connections'),api('/api/wearables/metrics?days=14')]);const latest=metrics.snapshot||{};return `<div class="page-intro"><p>Connect a supported health platform or preview the dashboard with clearly labelled sample data.</p></div><div class="stats">${stat('Steps today',latest.steps??'—','Wearable reading','⌁')}${stat('Sleep',latest.sleep_hours!=null?`${latest.sleep_hours} h`:'—','Last recorded','☾')}${stat('Heart rate',latest.heart_rate?`${latest.heart_rate} bpm`:'—','Device estimate','♡')}${stat('Active minutes',latest.active_minutes??'—','Last recorded','◷')}</div><div class="device-grid">${connections.map(c=>`<article class="device-card"><div class="device-icon">◷</div><h3>${esc(c.display_name)}</h3><p>${esc(c.platform)}</p><span class="badge ${c.status==='connected'?'green':'neutral'}">${esc(c.status)}${c.is_demo_mode?' · Demo data':''}</span><small>${esc(c.architecture)}</small><div class="device-actions">${c.status==='connected'?`<button class="btn secondary disconnect-device" data-provider="${c.provider}">Disconnect</button>`:`<button class="btn secondary connect-device" data-provider="${c.provider}">Connect</button>`}</div></article>`).join('')}</div><div class="card"><div class="card-title">14-day health trends</div><div class="metric-grid">${(metrics.monthly||[]).slice(-5).map(m=>`<div class="metric"><b>${fmtDay(m.date)}</b><strong>${esc(m.steps||0)} steps</strong><small>${esc(m.sleep_hours||0)} h sleep · ${esc(m.heart_rate??'—')} bpm</small></div>`).join('')||empty('No wearable metrics yet')}</div><div class="chart-bars">${(metrics.monthly||[]).slice(-14).map(d=>`<div title="${esc(d.date)}: ${d.steps||0} steps"><i style="height:${Math.max(4,Math.min(100,(d.steps||0)/100))}%"></i><small>${new Date(d.date).getDate()}</small></div>`).join('')}</div></div><div class="alert info">Real smartwatch data requires an Android Health Connect or iOS HealthKit companion integration. Demo sync creates clearly labelled sample data only.</div><button class="btn secondary" id="demo-sync">Preview with demo data (14 days)</button>`}
-async function trackerPage(){const d=await api('/api/patient/tracker');return `<div class="page-intro"><p>Your pregnancy milestones, reminders and care timeline.</p></div><div class="hero-strip"><div><span class="eyebrow">CURRENT STAGE</span><h3>${esc(d.pregnancy?.stage||'Your journey')}</h3><p>${esc(d.pregnancy?.milestone||'Keep your care information up to date.')}</p></div><div class="progress-ring"><b>${d.pregnancy?.progress_pct??0}%</b><small>progress</small></div></div><div class="grid-two">${card('Journey milestones',(d.milestones||[]).length?`<div class="timeline">${d.milestones.map(m=>`<div class="timeline-row"><i></i><div><b>${esc(m.title)}</b><small>${fmtDay(m.estimated_date)}</small></div><span class="badge ${m.status==='completed'?'green':m.status==='current'?'amber':'neutral'}">${esc(m.status)}</span></div>`).join('')}</div>`:empty('Milestones will appear when pregnancy dates are available'))}${card('Care reminders',`<form id="reminder-form" class="stack">${field('Reminder','message','text','e.g. Prenatal check-up','required')}${field('Date and time','remind_at','datetime-local','','required')}<button class="btn secondary">Add reminder</button></form>`)}</div>`}
+const DEMO_TODAY = { steps: 6250, sleep_text: '7h 35m', sleep_hours: 7.58, heart_rate: 78, active_minutes: 42, water_glasses: 6, water_goal: 8, steps_goal: 8000, sleep_goal: 8 };
+const DEMO_14_DAYS = Array.from({ length: 14 }, (_, i) => {
+  const d = new Date(Date.now() - (13 - i) * 86400000);
+  const steps = [5400, 6100, 7200, 5800, 6900, 7500, 6400, 5900, 6800, 7100, 6300, 7400, 6600, 6250][i];
+  const sleep = [7.1, 7.4, 7.8, 6.9, 7.5, 8.0, 7.3, 7.2, 7.6, 7.9, 7.4, 7.7, 7.5, 7.58][i];
+  const hr = [76, 79, 77, 81, 78, 75, 77, 80, 78, 76, 79, 77, 78, 78][i];
+  return { date: d.toISOString().slice(0, 10), steps, sleep_hours: sleep, heart_rate: hr };
+});
+
+function getSleepSchedule() {
+  try {
+    return JSON.parse(localStorage.getItem('momsafe_sleep_schedule') || 'null') || {
+      bedtime: '22:30', wakeup: '06:30', goal_hours: 8, weekend_diff: false,
+      bedtime_rem: true, wakeup_rem: true, winddown_rem: true
+    };
+  } catch { return { bedtime: '22:30', wakeup: '06:30', goal_hours: 8, weekend_diff: false, bedtime_rem: true, wakeup_rem: true, winddown_rem: true }; }
+}
+
+function getSmartReminders() {
+  try {
+    return JSON.parse(localStorage.getItem('momsafe_smart_reminders') || 'null') || [
+      { id: 'bedtime', label: 'Bedtime', time: '22:30', days: 'Daily', enabled: true, status: 'pending' },
+      { id: 'wakeup', label: 'Wake up', time: '06:30', days: 'Daily', enabled: true, status: 'pending' },
+      { id: 'water', label: 'Drink water', time: '10:00', days: 'Daily', enabled: true, status: 'pending' },
+      { id: 'walk', label: 'Gentle walking', time: '17:30', days: 'Mon-Sat', enabled: true, status: 'pending' },
+      { id: 'exercise', label: 'Exercise', time: '08:00', days: 'Mon,Wed,Fri', enabled: false, status: 'pending' },
+      { id: 'checkin', label: 'Daily health check-in', time: '20:00', days: 'Daily', enabled: true, status: 'pending' },
+    ];
+  } catch { return []; }
+}
+
+async function wearablesPage(){
+ const [connections, metrics] = await Promise.all([api('/api/wearables/connections'), api('/api/wearables/metrics?days=14')]);
+ const isDemo = Boolean(state.wearablesDemo);
+ const real = metrics.snapshot || {};
+ const today = isDemo ? DEMO_TODAY : {
+  steps: real.steps ?? '—',
+  sleep_text: real.sleep_hours != null ? `${real.sleep_hours} h` : '—',
+  sleep_hours: real.sleep_hours ?? 0,
+  heart_rate: real.heart_rate ?? null,
+  active_minutes: real.active_minutes ?? '—',
+  water_glasses: real.water_glasses ?? 0,
+  water_goal: 8, steps_goal: 8000, sleep_goal: 8,
+ };
+ const trendDays = state.wearablesDays === 7 ? 7 : 14;
+ const series = (isDemo ? DEMO_14_DAYS : (metrics.monthly || [])).slice(-trendDays);
+ const sched = getSleepSchedule();
+ const rems = getSmartReminders();
+ const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+ const demoBadge = isDemo ? '<span class="badge neutral" style="margin-left:8px;">DEMO DATA</span>' : '';
+
+ return `
+ <div class="page-intro" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+  <p>Connect a supported health platform or toggle Demo Mode to preview sample maternal health trends.</p>
+  <label class="check" style="background:var(--card,#fff);padding:8px 12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);">
+   <input type="checkbox" id="wearables-demo-toggle" ${isDemo ? 'checked' : ''}/>
+   <b>Demo Mode</b> ${demoBadge}
+  </label>
+ </div>
+
+ <div class="stats">
+  ${stat(`Steps today ${isDemo ? '(DEMO)' : ''}`, isDemo ? '6,250' : (today.steps), isDemo ? 'DEMO DATA · Goal 8,000' : 'Wearable reading', '⌁')}
+  ${stat(`Sleep ${isDemo ? '(DEMO)' : ''}`, today.sleep_text, isDemo ? 'DEMO DATA · Goal 8h' : 'Last recorded', '☾')}
+  ${stat(`Heart rate ${isDemo ? '(DEMO)' : ''}`, today.heart_rate ? `${today.heart_rate} bpm` : '—', isDemo ? 'DEMO DATA · Resting est.' : 'Device estimate', '♡')}
+  ${stat(`Active minutes ${isDemo ? '(DEMO)' : ''}`, today.active_minutes, isDemo ? 'DEMO DATA' : 'Last recorded', '◷')}
+  ${stat(`Water intake ${isDemo ? '(DEMO)' : ''}`, isDemo ? '6 of 8 glasses' : (today.water_glasses ? `${today.water_glasses} of 8 glasses` : '—'), isDemo ? 'DEMO DATA' : 'Hydration tracker', '💧')}
+ </div>
+
+ <div class="card">
+  <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+   <span>${trendDays}-day health trends ${demoBadge}</span>
+   <div style="display:flex;gap:6px;">
+    <button type="button" class="btn ${trendDays===7?'primary':'secondary'} sm wearables-days" data-days="7">7 days</button>
+    <button type="button" class="btn ${trendDays===14?'primary':'secondary'} sm wearables-days" data-days="14">14 days</button>
+   </div>
+  </div>
+  <div class="chart-bars">${series.map(d=>`<div title="${esc(d.date)}: ${d.steps||0} steps · ${d.sleep_hours||0}h sleep · ${d.heart_rate??'—'} bpm"><i style="height:${Math.max(4,Math.min(100,(d.steps||0)/100))}%"></i><small>${new Date(d.date).getDate()}</small></div>`).join('')||empty('No wearable metrics yet')}</div>
+  <div class="metric-grid" style="margin-top:12px;">${series.slice(-5).map(m=>`<div class="metric"><b>${fmtDay(m.date)}</b><strong>${esc(m.steps||0)} steps</strong><small>${esc(m.sleep_hours||0)} h sleep · ${esc(m.heart_rate??'—')} bpm</small></div>`).join('')}</div>
+ </div>
+
+ <div class="card">
+  <div class="card-title">Sleep Schedule</div>
+  <form id="sleep-schedule-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;">
+   <label>Target bedtime<input type="time" name="bedtime" value="${esc(sched.bedtime)}"/></label>
+   <label>Wake-up time<input type="time" name="wakeup" value="${esc(sched.wakeup)}"/></label>
+   <label>Sleep goal (hrs)<input type="number" step="0.5" min="4" max="12" name="goal_hours" value="${esc(sched.goal_hours)}"/></label>
+   <label class="check"><input type="checkbox" name="bedtime_rem" ${sched.bedtime_rem?'checked':''}/> Bedtime reminder</label>
+   <label class="check"><input type="checkbox" name="wakeup_rem" ${sched.wakeup_rem?'checked':''}/> Wake-up reminder</label>
+   <label class="check"><input type="checkbox" name="winddown_rem" ${sched.winddown_rem?'checked':''}/> Wind-down reminder</label>
+   <button class="btn primary sm" type="submit">Save schedule</button>
+  </form>
+ </div>
+
+ <div class="card">
+  <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+   <span>Smart Reminders</span>
+   <small class="muted">Notification permission: <b>${esc(notifPerm)}</b> · Medicine reminders are managed in Food &amp; Nutrition.</small>
+  </div>
+  <div style="display:grid;gap:8px;">
+   ${rems.map(r=>`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 10px;border:1px solid var(--border,#e2e8f0);border-radius:8px;">
+    <div><b>${esc(r.label)}</b> <small class="muted">(${esc(r.time)} · ${esc(r.days)})</small> <span class="badge ${r.status==='completed'?'green':'neutral'}">${esc(r.status)}</span></div>
+    <div style="display:flex;gap:6px;">
+     <button type="button" class="btn ghost sm sr-toggle" data-id="${esc(r.id)}">${r.enabled?'Disable':'Enable'}</button>
+     <button type="button" class="btn ghost sm sr-done" data-id="${esc(r.id)}">Done</button>
+     <button type="button" class="btn ghost sm sr-skip" data-id="${esc(r.id)}">Skip</button>
+    </div>
+   </div>`).join('')}
+  </div>
+ </div>
+
+ <div class="device-grid">${connections.map(c=>`<article class="device-card"><div class="device-icon">◷</div><h3>${esc(c.display_name)}</h3><p>${esc(c.platform)}</p><span class="badge ${c.status==='connected'?'green':'neutral'}">${c.status==='connected'?'Connected':'Integration setup required'}${c.is_demo_mode?' · Demo mode':''}</span><small>${esc(c.architecture)}</small><div class="device-actions">${c.status==='connected'?`<button class="btn secondary disconnect-device" data-provider="${c.provider}">Disconnect</button>`:`<button class="btn secondary connect-device" data-provider="${c.provider}">Connect</button>`}</div></article>`).join('')}</div>
+ <div class="alert info">Real smartwatch data requires an Android Health Connect or iOS HealthKit companion app. Browser timers cannot deliver background notifications when the site is closed.</div>
+ <button class="btn secondary" id="demo-sync">Sync backend demo data (14 days)</button>`;
+}
+const TRIMESTER_GUIDE = {
+ 1: { title: 'First Trimester (Weeks 1–13)', dev: 'Major organs, neural tube, and heartbeat begin forming (NHS / ACOG).', body: 'Hormonal shifts, fatigue, nausea (morning sickness), and breast tenderness are common.', checkups: 'Pregnancy confirmation, booking blood tests, and dating ultrasound (8–14 weeks).', nutrition: 'Folic acid (400 mcg), iron-rich foods, small frequent meals, and hydration (WHO).' },
+ 2: { title: 'Second Trimester (Weeks 14–27)', dev: 'Baby grows rapidly; movements (quickening) are often felt around 18–22 weeks (NHS).', body: 'Energy often improves; growing bump, mild backache, or leg cramps may appear.', checkups: 'Anatomy scan (18–22 weeks) and gestational diabetes screening (24–28 weeks, ACOG).', nutrition: 'Calcium, vitamin D, protein, iron, and balanced whole-food meals.' },
+ 3: { title: 'Third Trimester (Weeks 28–40)', dev: 'Baby gains weight, practices breathing, and lungs mature for birth (ACOG / WHO).', body: 'Shortness of breath, heartburn, swelling, and Braxton Hicks contractions can occur.', checkups: 'Regular antenatal visits, blood pressure/urine checks, and birth-plan review (WHO).', nutrition: 'Nutrient-dense small meals, fiber, iron, and steady hydration.' },
+};
+
+function getSavedMilestones() {
+ try { return JSON.parse(localStorage.getItem('momsafe_milestones') || '{}'); } catch { return {}; }
+}
+function getHealthJournal() {
+ try { return JSON.parse(localStorage.getItem('momsafe_health_journal') || '[]'); } catch { return []; }
+}
+
+async function trackerPage(){
+ const d = await api('/api/patient/tracker');
+ const preg = d.pregnancy || {};
+ const savedStatus = localStorage.getItem('momsafe_pregnancy_status') || (preg.stage === 'pregnant' ? 'pregnant' : preg.stage === 'postpartum' ? 'postpartum' : 'planning');
+ const selTri = state.trackerTri || preg.trimester || 1;
+ const selWeek = state.trackerWeek || preg.week || (selTri === 1 ? 8 : selTri === 2 ? 20 : 32);
+ const guide = TRIMESTER_GUIDE[selTri] || TRIMESTER_GUIDE[1];
+ const savedMs = getSavedMilestones();
+ const journal = getHealthJournal();
+ const milestones = (d.milestones || []).length ? d.milestones : [
+  { id: 'confirm', title: 'Pregnancy confirmation & first prenatal visit' },
+  { id: 'blood', title: 'Initial blood tests & urine screening' },
+  { id: 'dating', title: 'Dating ultrasound scan (8–14 weeks)' },
+  { id: 'anatomy', title: 'Anatomy scan (18–22 weeks)' },
+  { id: 'gdm', title: 'Gestational diabetes screening (24–28 weeks)' },
+  { id: 'tri3', title: 'Third trimester check-ups & birth preparation' },
+ ];
+
+ return `
+ <div class="page-intro"><p>Configure your pregnancy stage, explore week-by-week guidance, track clinician-confirmed milestones, and log your daily health journal.</p></div>
+
+ <div class="card">
+  <div class="card-title">Pregnancy Information</div>
+  <form id="preg-config-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end;">
+   <label>Status
+    <select name="preg_status">
+     <option value="planning" ${savedStatus==='planning'?'selected':''}>Planning pregnancy</option>
+     <option value="pregnant" ${savedStatus==='pregnant'?'selected':''}>Currently pregnant</option>
+     <option value="postpartum" ${savedStatus==='postpartum'?'selected':''}>Postpartum</option>
+     <option value="completed" ${savedStatus==='completed'?'selected':''}>Pregnancy journey completed</option>
+    </select>
+   </label>
+   <label>Last Menstrual Period (LMP)<input type="date" name="last_menstrual_period" max="${new Date().toISOString().slice(0,10)}" value="${esc(d.profile?.last_menstrual_period||'')}"/></label>
+   <label>Estimated Due Date (EDD)<input type="date" name="expected_due_date" value="${esc(d.profile?.expected_due_date||'')}"/></label>
+   <button class="btn primary sm" type="submit">Update info</button>
+  </form>
+  <small class="muted">Dates are estimates; always follow your clinician's dating assessment.</small>
+ </div>
+
+ <div class="hero-strip">
+  <div>
+   <span class="eyebrow">CURRENT STAGE</span>
+   <h3>${preg.stage==='pregnant' ? `Week ${preg.week ?? 0} · Trimester ${preg.trimester ?? 1}` : esc(preg.stage || savedStatus)}</h3>
+   <p>${preg.days_to_due != null ? `Estimated ${preg.days_to_due} days remaining · ` : ''}${esc(preg.milestone || 'Keep your care information up to date.')}</p>
+  </div>
+  <div class="progress-ring"><b>${preg.progress_pct ?? 0}%</b><small>progress</small></div>
+ </div>
+
+ <div class="card">
+  <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+   <span>Trimester &amp; Week-by-Week Guide (Week ${selWeek})</span>
+   <div style="display:flex;gap:6px;flex-wrap:wrap;">
+    <button type="button" class="btn ${selTri===1?'primary':'secondary'} sm tri-tab" data-tri="1">1st (W1–13)</button>
+    <button type="button" class="btn ${selTri===2?'primary':'secondary'} sm tri-tab" data-tri="2">2nd (W14–27)</button>
+    <button type="button" class="btn ${selTri===3?'primary':'secondary'} sm tri-tab" data-tri="3">3rd (W28–40)</button>
+   </div>
+  </div>
+  <div style="display:grid;gap:8px;">
+   <b>${esc(guide.title)}</b>
+   <p><b>Baby development:</b> ${esc(guide.dev)}</p>
+   <p><b>Mother's body changes:</b> ${esc(guide.body)}</p>
+   <p><b>Recommended checkups:</b> ${esc(guide.checkups)}</p>
+   <p><b>Nutrition &amp; wellness:</b> ${esc(guide.nutrition)}</p>
+   <small class="muted">Educational information based on WHO, NHS, CDC, and ACOG guidance — not diagnostic.</small>
+  </div>
+ </div>
+
+ <div class="grid-two">
+  ${card('Journey milestones', `<div class="timeline">${milestones.map((m, i) => {
+   const key = m.id || `ms_${i}`;
+   const st = savedMs[key]?.status || 'pending';
+   return `<div class="timeline-row"><i></i><div style="flex:1;"><b>${esc(m.title)}</b><small>${m.estimated_date ? `Est: ${fmtDay(m.estimated_date)}` : 'Schedule with your clinician'}</small></div><div style="display:flex;gap:4px;align-items:center;"><span class="badge ${st==='completed'?'green':st==='skipped'?'neutral':'amber'}">${esc(st)}</span><button type="button" class="btn ghost sm ms-complete" data-key="${esc(key)}">✓</button><button type="button" class="btn ghost sm ms-skip" data-key="${esc(key)}">Skip</button></div></div>`;
+  }).join('')}</div>`)}
+
+  ${card('Care reminders', `<form id="reminder-form" class="stack">${field('Reminder','message','text','e.g. Prenatal check-up','required')}${field('Date and time','remind_at','datetime-local','','required')}<button class="btn secondary">Add reminder</button></form>`)}
+ </div>
+
+ <div class="card">
+  <div class="card-title">Mother's Health Journal</div>
+  <form id="journal-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px;">
+   <input name="symptoms" placeholder="Symptoms (e.g. mild fatigue)"/>
+   <input name="mood" placeholder="Mood (e.g. calm)"/>
+   <input name="sleep" placeholder="Sleep (e.g. 7.5h)"/>
+   <input name="bp" placeholder="BP (e.g. 118/76)"/>
+   <input name="notes" placeholder="Personal notes"/>
+   <button class="btn secondary sm" type="submit">Save entry</button>
+  </form>
+  <small class="muted">For tracking only — concerning symptoms or abnormal readings require professional medical assessment.</small>
+  <div style="display:grid;gap:6px;margin-top:8px;">${journal.slice(0,5).map((j, idx)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:1px solid var(--border,#e2e8f0);border-radius:8px;"><small><b>${esc(j.date)}</b> · ${esc(j.symptoms||'—')} · Mood: ${esc(j.mood||'—')} · Sleep: ${esc(j.sleep||'—')} · BP: ${esc(j.bp||'—')}</small><button type="button" class="btn ghost sm j-del" data-idx="${idx}">✕</button></div>`).join('')||'<small class="muted">No journal entries yet.</small>'}</div>
+ </div>`;
+}
 async function postpartumPage(){const d=await api('/api/postpartum/overview');return `<div class="page-intro"><p>Support for recovery, feeding, rest and follow-up care after delivery.</p></div><div class="stats">${stat('Days postpartum',d.postpartum_days??'—','Since delivery','♡')}${stat('Check-ins',d.summary?.total_checkins||0,'Recorded check-ins','✓')}${stat('Average sleep',d.summary?.avg_sleep_hours!=null?`${d.summary.avg_sleep_hours} h`:'—','Recent check-ins','☾')}${stat('Average mood',d.summary?.avg_mood??'—','Scale 1–5','✦')}</div><div class="grid-two"><form id="delivery-date-form" class="card form-card"><div class="card-title">Delivery details</div>${field('Delivery date','delivery_date','date',d.delivery_date||'','required')}<button class="btn secondary">Save delivery date</button><small class="muted">Used to calculate postpartum milestones.</small></form><form id="postpartum-form" class="card form-card"><div class="card-title">Daily recovery check-in</div><label>Mood (1–5)<input name="mood_score" type="number" min="1" max="5" value="4" required/></label><label>Pain level (1–5)<input name="pain_level" type="number" min="1" max="5" value="1" required/></label><label>Sleep hours<input name="sleep_hours" type="number" min="0" max="24" step="0.5" value="7" required/></label><label>Bleeding<select name="bleeding_level"><option>none</option><option selected>light</option><option>moderate</option><option>heavy</option></select></label><label>Hydration (ml)<input name="hydration_ml" type="number" min="0" max="8000"/></label><label>Notes<textarea name="notes" rows="2"></textarea></label><button class="btn primary">Save check-in</button></form></div><div class="grid-two">${card('Recent check-ins',(d.checkins||[]).length?`<div class="list">${d.checkins.map(c=>`<div class="list-row"><div><b>${fmtDay(c.recorded_on)}</b><small>Mood ${c.mood_score}/5 · Pain ${c.pain_level}/5 · Sleep ${c.sleep_hours} h</small><p>${esc(c.notes||'')}</p></div></div>`).join('')}</div>`:empty('No recovery check-ins yet'))}${card('Breastfeeding education',(d.breastfeeding_education||[]).map(x=>`<div class="list-row"><div><b>${esc(x.title)}</b><p>${esc(x.summary)}</p></div></div>`).join('')||empty('No education content available'))}</div><div class="card"><div class="card-title">Postpartum nutrition guidance</div><ul>${(d.nutrition_guidance||[]).map(x=>`<li class="muted">${esc(x)}</li>`).join('')}</ul></div><div class="alert amber">${esc(d.red_flag_notice||'Seek medical care for urgent symptoms.')}</div>`}
 async function alertsPage(){const doctor=state.user.role==='doctor';const d=await api(doctor?'/api/doctor/alerts':'/api/ai/alerts');const screening=doctor?'':`<form id="danger-form" class="card form-card"><div class="card-title">Symptom check-in</div><p class="muted">Share symptoms or readings to receive immediate safety guidance. This does not replace emergency care.</p><div class="symptom-grid">${[['heavy_bleeding','Heavy vaginal bleeding'],['seizure','Seizure or fits'],['chest_breath','Chest pain or severe difficulty breathing'],['reduced_movement','Baby moving much less or not at all'],['severe_headache','Severe headache or vision changes'],['fluid_leak','Fluid leaking'],['abdominal_pain','Severe abdominal pain'],['fever','Fever'],['swelling','Sudden swelling of face or hands'],['vomiting','Persistent vomiting'],['urine','Burning or pain when passing urine'],['self_harm','Thoughts of self-harm']].map(([v,l])=>`<label class="check"><input type="checkbox" name="symptom_codes" value="${v}"/> ${l}</label>`).join('')}</div><label>Additional details<textarea name="description" rows="2" placeholder="Describe what you are experiencing"></textarea></label><div class="grid-two compact">${field('Systolic BP','systolic','number','e.g. 120')}${field('Diastolic BP','diastolic','number','e.g. 80')}${field('Temperature °C','temperature_c','number','e.g. 37.0')}</div><label>Language<select name="language"><option value="en">English</option><option value="te">Telugu</option><option value="hi">Hindi</option></select></label><button class="btn primary">Check symptoms</button></form>`;return `${screening}${card(doctor?'Patient health alerts':'Your health alerts',d.length?`<div class="list">${d.map(a=>`<div class="alert-row"><div><span class="badge ${a.severity==='emergency'?'red':a.severity==='urgent'?'amber':'neutral'}">${esc(a.severity)}</span><p>${esc(a.message)}</p><small>${fmtDate(a.created_at)}</small></div>${doctor?`<button class="btn tiny review-alert" data-id="${a.id}">Review</button>`:''}</div>`).join('')}</div>`:empty('No alerts to display'))}` }
 async function availabilityPage(){const rows=await api('/api/doctor/availability');return `<div class="grid-two"><form id="availability-form" class="card form-card"><div class="card-title">Add availability</div><label>Day<select name="weekday">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d,i)=>`<option value="${i}">${d}</option>`).join('')}</select></label>${field('Start time','start_time','time','','required')}${field('End time','end_time','time','','required')}<label>Slot length<select name="slot_minutes"><option>15</option><option selected>30</option><option>45</option><option>60</option></select></label><label>Consultation mode<select name="mode"><option value="both">Online & in person</option><option value="online">Online</option><option value="offline">In person</option></select></label><button class="btn primary">Save availability</button></form>${card('Your schedules',rows.length?`<div class="list">${rows.map(r=>`<div class="list-row"><b>${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][r.weekday]} · ${r.start_time}–${r.end_time}</b><button class="btn tiny danger delete-availability" data-id="${r.id}">Remove</button></div>`).join('')}</div>`:empty('No availability configured'))}</div>`}
@@ -1589,6 +1805,33 @@ function bindPage(){bindShell();const on=(id,fn)=>$(id)?.addEventListener('submi
  click('.connect-device',async e=>{const provider=e.currentTarget.dataset.provider;if(!confirm('I consent to connect this health data source and share the selected measurements with MomSafe AI. Continue?'))return;try{const d=await api('/api/wearables/connect',{method:'POST',body:{provider,consent_given:true,permissions:['steps','distance','sleep','heart_rate','active_minutes'],demo_mode:false}});notify(`${d.display_name} connection created. Companion integration is required for real sync.`);render()}catch(x){notify(x.message,'error')}});
  click('.disconnect-device',async e=>{try{await api('/api/wearables/disconnect',{method:'POST',body:{provider:e.currentTarget.dataset.provider}});notify('Device disconnected');render()}catch(x){notify(x.message,'error')}});
  $('#demo-sync')?.addEventListener('click',async()=>{try{await api('/api/wearables/demo-sync',{method:'POST',body:{provider:'health_connect',days:14}});notify('Demo data added and labelled');render()}catch(x){notify(x.message,'error')}});
+ $('#wearables-demo-toggle')?.addEventListener('change', e => { state.wearablesDemo = e.target.checked; render(); });
+ document.querySelectorAll('.wearables-days').forEach(b => b.addEventListener('click', () => { state.wearablesDays = Number(b.dataset.days); render(); }));
+ $('#sleep-schedule-form')?.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const sched = {
+   bedtime: f.get('bedtime') || '22:30',
+   wakeup: f.get('wakeup') || '06:30',
+   goal_hours: Number(f.get('goal_hours') || 8),
+   bedtime_rem: Boolean(f.get('bedtime_rem')),
+   wakeup_rem: Boolean(f.get('wakeup_rem')),
+   winddown_rem: Boolean(f.get('winddown_rem')),
+  };
+  localStorage.setItem('momsafe_sleep_schedule', JSON.stringify(sched));
+  notify('Sleep schedule saved');
+ });
+ document.querySelectorAll('.sr-toggle, .sr-done, .sr-skip').forEach(btn => btn.addEventListener('click', () => {
+  const id = btn.dataset.id;
+  const list = getSmartReminders();
+  const item = list.find(x => x.id === id);
+  if (!item) return;
+  if (btn.classList.contains('sr-toggle')) item.enabled = !item.enabled;
+  if (btn.classList.contains('sr-done')) item.status = 'completed';
+  if (btn.classList.contains('sr-skip')) item.status = 'skipped';
+  localStorage.setItem('momsafe_smart_reminders', JSON.stringify(list));
+  render();
+ }));
  on('#delivery-date-form',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/api/postpartum/delivery-date',{method:'POST',body:{delivery_date:f.get('delivery_date')}});notify('Delivery date saved');render()}catch(x){notify(x.message,'error')}});
  on('#postpartum-form',async e=>{e.preventDefault();const f=new FormData(e.target);const body={mood_score:Number(f.get('mood_score')),pain_level:Number(f.get('pain_level')),sleep_hours:Number(f.get('sleep_hours')),bleeding_level:f.get('bleeding_level'),hydration_ml:f.get('hydration_ml')?Number(f.get('hydration_ml')):null,notes:f.get('notes')||null};try{await api('/api/postpartum/checkins',{method:'POST',body});notify('Check-in saved');render()}catch(x){notify(x.message,'error')}});
  on('#availability-form',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/api/doctor/availability',{method:'POST',body:{weekday:Number(f.get('weekday')),start_time:f.get('start_time'),end_time:f.get('end_time'),slot_minutes:Number(f.get('slot_minutes')),mode:f.get('mode'),is_active:true}});notify('Availability saved');render()}catch(x){notify(x.message,'error')}});
@@ -1604,6 +1847,42 @@ ${r.guidance}
 
 ${r.emergency_notice||''}`);render()}catch(x){notify(x.message,'error')}});
  on('#reminder-form',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/api/patient/reminders',{method:'POST',body:{kind:'general',message:f.get('message'),remind_at:new Date(f.get('remind_at')).toISOString()}});notify('Reminder added')}catch(x){notify(x.message,'error')}});
+ on('#preg-config-form', async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const status = f.get('preg_status') || 'planning';
+  const lmp = f.get('last_menstrual_period') || null;
+  const edd = f.get('expected_due_date') || null;
+  localStorage.setItem('momsafe_pregnancy_status', status);
+  try {
+   await api('/api/patient/profile', { method: 'PUT', body: { last_menstrual_period: lmp, expected_due_date: edd } });
+   notify('Pregnancy information updated');
+   render();
+  } catch (x) { notify(x.message, 'error'); }
+ });
+ document.querySelectorAll('.tri-tab').forEach(b => b.addEventListener('click', () => { state.trackerTri = Number(b.dataset.tri); state.trackerWeek = state.trackerTri === 1 ? 8 : state.trackerTri === 2 ? 20 : 32; render(); }));
+ document.querySelectorAll('.ms-complete, .ms-skip').forEach(b => b.addEventListener('click', () => {
+  const key = b.dataset.key;
+  const ms = getSavedMilestones();
+  ms[key] = { status: b.classList.contains('ms-complete') ? 'completed' : 'skipped', updatedAt: new Date().toISOString() };
+  localStorage.setItem('momsafe_milestones', JSON.stringify(ms));
+  render();
+ }));
+ on('#journal-form', e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const list = getHealthJournal();
+  list.unshift({ date: new Date().toISOString().slice(0, 10), symptoms: f.get('symptoms'), mood: f.get('mood'), sleep: f.get('sleep'), bp: f.get('bp'), notes: f.get('notes') });
+  localStorage.setItem('momsafe_health_journal', JSON.stringify(list.slice(0, 60)));
+  notify('Journal entry saved');
+  render();
+ });
+ document.querySelectorAll('.j-del').forEach(b => b.addEventListener('click', () => {
+  const list = getHealthJournal();
+  list.splice(Number(b.dataset.idx), 1);
+  localStorage.setItem('momsafe_health_journal', JSON.stringify(list));
+  render();
+ }));
 }
 bindShell();
 if(state.token&&state.user)render();else renderAuth();

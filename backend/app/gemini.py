@@ -69,7 +69,7 @@ def _parse_json_reply(text: str) -> dict:
 
 
 def generate(prompt: str, system: str, *, json_mode: bool = False, temperature: float = 0.2) -> str:
-    cfg: dict = {"temperature": temperature, "maxOutputTokens": 2048}
+    cfg: dict = {"temperature": temperature, "maxOutputTokens": 2048 if json_mode else 768}
     if json_mode:
         cfg["responseMimeType"] = "application/json"
     data = _post({"system_instruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}],

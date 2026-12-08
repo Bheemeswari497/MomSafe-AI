@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     admin_password: str = "Admin@12345"
     gemini_api_key: str = ""  # read from GEMINI_API_KEY in backend/.env; never sent to the frontend
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_timeout_seconds: float = 40.0
+    gemini_timeout_seconds: float = 150.0
     google_client_id: str = ""  # read from GOOGLE_CLIENT_ID in backend/.env
 
 
